@@ -78,7 +78,10 @@ const patterns = {
         2 * Math.cos(3 * t) -
         Math.cos(4 * t)
       );
-      points.push({ x: cx + (px * scale) / 16, y: 0.3 * h + (py * scale) / 16 });
+      points.push({
+        x: cx + (px * scale) / 16,
+        y: 0.3 * h + (py * scale) / 16,
+      });
     }
     return points;
   },
@@ -581,7 +584,7 @@ body {
   transform: translateY(-50%);
   width: 0;
   height: 0;
-  border-left: 0.75rem solid #A8A8A8;
+  border-left: 0.75rem solid #a8a8a8;
   border-top: 0.25rem solid transparent;
   border-bottom: 0.25rem solid transparent;
 }
