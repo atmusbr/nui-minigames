@@ -1,52 +1,46 @@
 /**
- * Mock de ambiente NUI (FiveM) para rodar os minigames no navegador durante o
- * dev. Fora do jogo não existe `GetParentResourceName`, o `fetch` para
- * `https://<resource>/<callback>` não resolve, e o client nunca dispara os
- * `SendNUIMessage` ("Hammer"/"Sewing"). Este módulo simula tudo isso. Todo o
- * corpo fica atrás de `import.meta.env.DEV && isBrowser()`, então em produção
- * (`vite build`) vira código morto e some do bundle, e dentro do CEF do FiveM
- * não ativa.
+ * Mock do ambiente NUI para executar todos os minigames no navegador.
+ * O módulo só é carregado em DEV e fora do CEF do FiveM.
  */
 import isBrowser from "@utils/isBrowser";
 
 if (import.meta.env.DEV && isBrowser()) {
+  const RESOURCE = "minigames";
   const THEME_URL = "https://cdn.atmus.dev.br/theme.json";
   const BACKGROUND_URL = "https://cdn.atmus.dev.br/background-blur.jpg";
   const FAVICON_URL = "https://cdn.atmus.dev.br/favicon.png";
 
-  // 1) Stub do resource name (usado por fetchNui/registerTheme).
   if (typeof window.GetParentResourceName !== "function") {
-    window.GetParentResourceName = () => "minigames";
+    window.GetParentResourceName = () => RESOURCE;
   }
 
-  // 2) Intercepta as chamadas NUI (https://<resource>/<callback>).
   const realFetch = window.fetch.bind(window);
   let themeCache = null;
 
   const getTheme = async () => {
     if (themeCache) return themeCache;
+
     try {
-      const res = await realFetch(THEME_URL);
-      themeCache = await res.json();
-    } catch (err) {
-      console.warn("[mock] falha ao buscar theme.json, usando defaults", err);
+      const response = await realFetch(THEME_URL);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      themeCache = await response.json();
+    } catch (error) {
+      console.warn("[mock] falha ao buscar theme.json, usando defaults", error);
       themeCache = {};
     }
+
     return themeCache;
   };
 
+  const logResult = (result) => (body) => {
+    console.log(`[mock] ${result}`, body);
+    return {};
+  };
+
   const callbacks = {
-    // Tema buscado via resource "vrp" (fetchNui("Theme", {}, "vrp")).
-    Theme: () => getTheme(),
-    // Callbacks de resultado disparados pelo composable useGame.
-    Success: (body) => {
-      console.log("[mock] Success", body);
-      return {};
-    },
-    Failure: (body) => {
-      console.log("[mock] Failure", body);
-      return {};
-    },
+    Theme: getTheme,
+    Success: logResult("Success"),
+    Failure: logResult("Failure"),
   };
 
   window.fetch = async (input, init) => {
@@ -54,22 +48,25 @@ if (import.meta.env.DEV && isBrowser()) {
     const match = /^https?:\/\/(?:minigames|vrp|nui-fallback)\/(.+)$/.exec(url);
     if (!match) return realFetch(input, init);
 
-    const method = match[1];
+    const method = decodeURIComponent(match[1]);
     let body = {};
+
     try {
       if (init?.body) body = JSON.parse(init.body);
     } catch {
-      /* corpo não-JSON, ignora */
+      console.warn(`[mock] corpo inválido no callback ${method}`);
     }
+
     const handler = callbacks[method];
+    if (!handler) console.warn(`[mock] callback não simulado: ${method}`, body);
     const data = handler ? await handler(body) : {};
+
     return new Response(JSON.stringify(data ?? {}), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     });
   };
 
-  // 3) Favicon + fundo (simula a cena do jogo atrás da NUI transparente).
   const applyAssets = () => {
     let icon = document.querySelector("link[rel~='icon']");
     if (!icon) {
@@ -79,43 +76,90 @@ if (import.meta.env.DEV && isBrowser()) {
     }
     icon.href = FAVICON_URL;
 
-    const s = document.body.style;
-    s.backgroundImage = `url("${BACKGROUND_URL}")`;
-    s.backgroundSize = "cover";
-    s.backgroundPosition = "center";
-    s.backgroundRepeat = "no-repeat";
+    Object.assign(document.body.style, {
+      backgroundImage: `url("${BACKGROUND_URL}")`,
+      backgroundSize: "cover",
+      backgroundPosition: "center",
+      backgroundRepeat: "no-repeat",
+    });
   };
-  if (document.body) applyAssets();
-  else document.addEventListener("DOMContentLoaded", applyAssets);
 
-  // 4) Helpers para iniciar QUALQUER minigame pelo console (window.nui).
-  // O client manda a duração do jogo em milissegundos como Payload.
+  if (document.body) applyAssets();
+  else document.addEventListener("DOMContentLoaded", applyAssets, { once: true });
+
   const send = (Action, Payload) =>
     window.postMessage({ Action, Payload }, "*");
 
-  window.nui = {
-    send,
-    hammer: (ms = 30000) => send("Hammer", ms),
-    sewing: (ms = 30000) => send("Sewing", ms),
+  const stickgameDefaults = {
+    Title: "Jogo das Hastes",
+    Description: "Conclua o jogo e vença a missão",
+    Points: 6,
+    Duration: 60,
+    Speed: 1.5,
+  };
+  const lettergameDefaults = {
+    Title: "Terminal",
+    Description: "Pressione a tecla no momento certo",
+    Duration: 30,
+    Speed: 10,
   };
 
-  // NÃO auto-inicia nenhum jogo: o client manda um por vez a partir de um estado
-  // limpo. Pré-semear um jogo e trocar pro outro dispararia o stopGame do
-  // onUnmounted do jogo saindo (reseta shouldStart/isPlaying) — só no dev. Aqui
-  // o user escolhe via console; cada jogo inicia limpo, como no jogo real.
-  const seed = () => {
+  const games = {
+    hammer: (duration = 30000) => send("Hammer", duration),
+    sewing: (duration = 30000) => send("Sewing", duration),
+    stickgame: (payload = {}) =>
+      send("Stickgame", { ...stickgameDefaults, ...payload }),
+    taskbar: (speed = 4000) => send("Taskbar", speed),
+    lettergame: (payload = {}) =>
+      send("Lettergame", { ...lettergameDefaults, ...payload }),
+    device: (duration = 30) => send("Device", duration),
+  };
+
+  const help = () =>
     console.log(
       [
         "%c[mock] Helpers de teste (window.nui):",
-        "  nui.hammer(30000)                 // inicia o martelo (30s)",
-        "  nui.sewing(30000)                 // inicia a costura (30s)",
-        "  nui.send('Hammer', 45000)         // evento cru com duração custom",
-        "  Esc                               // falha/encerra o jogo atual",
+        "  nui.open('hammer', 30000)                      // helper genérico",
+        "  nui.hammer(30000)                              // duração em ms",
+        "  nui.sewing(30000)                              // duração em ms",
+        "  nui.stickgame({ Points: 6, Duration: 60 })     // opções",
+        "  nui.taskbar(4000)                              // ciclo em ms",
+        "  nui.lettergame({ Duration: 30, Speed: 10 })   // opções",
+        "  nui.device(30)                                 // duração em segundos",
+        "  nui.close()                                    // Lettergame/Device",
+        "  nui.send('Hammer', 45000)                      // evento NUI cru",
+        "  ?game=stickgame                                // abre pela URL",
+        "  Esc                                            // falha o jogo atual",
       ].join("\n"),
       "font-weight:bold",
     );
+
+  const open = (game, ...args) => {
+    const name = String(game ?? "").toLowerCase();
+    const start = games[name];
+
+    if (!start) {
+      console.warn(`[mock] minigame desconhecido: ${name || "(vazio)"}`);
+      help();
+      return;
+    }
+
+    return start(...args);
   };
 
-  // Espera o mount/listeners (useNuiEvent registra no onMounted).
+  window.nui = {
+    send,
+    open,
+    close: () => send("Close"),
+    help,
+    ...games,
+  };
+
+  const seed = () => {
+    const game = new URLSearchParams(window.location.search).get("game");
+    if (game) open(game);
+    help();
+  };
+
   setTimeout(seed, 50);
 }

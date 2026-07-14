@@ -24,13 +24,23 @@ export default {
         mainHover: "rgb(var(--mainHover))",
         from: "rgb(var(--from))",
         to: "rgb(var(--to))",
+        "accept-letter": "rgb(var(--accept-letter))",
         "accept-background": "rgb(var(--accept-background))",
+        "reject-letter": "rgb(var(--reject-letter))",
         "reject-background": "rgb(var(--reject-background))",
       },
       backgroundImage: {
         // Gradiente diagonal (estilo "cartão").
         default:
           "linear-gradient(to bottom right, rgb(var(--from) / var(--tw-bg-opacity, 0.9)), rgb(var(--to) / var(--tw-bg-opacity, 0.9)))",
+        "gradient-radial": "radial-gradient(var(--tw-gradient-stops))",
+        "shadow-circle":
+          "radial-gradient(circle, rgb(var(--main)), rgb(var(--main) / 0) 75%)",
+        "shadow-circle-grayscale":
+          "radial-gradient(circle, rgb(200 200 200), rgb(200 200 200 / 0) 75%)",
+      },
+      boxShadow: {
+        circle: "0 0 2rem var(--tw-shadow-color)",
       },
       keyframes: {
         hammer: {

@@ -52,7 +52,7 @@ export function useGame() {
       fn(game, payload);
     });
     stopGame(true);
-    fetchNui("Failure", payload);
+    fetchNui("Failure", { Game: game, Payload: payload });
   };
 
   return {
@@ -98,7 +98,7 @@ export function useGame() {
         fn(game, payload);
       });
       stopGame(true);
-      fetchNui("Success", payload);
+      fetchNui("Success", { Game: game, Payload: payload });
     },
     handleFailure,
     onStartGame: (fn) => (
