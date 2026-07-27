@@ -3,7 +3,7 @@ import { theme } from "@stores/theme";
 </script>
 
 <template>
-  <div class="absolute inset-0 z-0 overflow-hidden bg-default pointer-events-none">
+  <div class="absolute inset-0 z-0 overflow-hidden pointer-events-none">
     <div class="opacity-50">
       <div
         class="absolute -top-[28rem] -left-[24rem] size-[48rem] opacity-40"

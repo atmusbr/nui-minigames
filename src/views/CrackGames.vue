@@ -259,7 +259,7 @@ onBeforeUnmount(clearTimers);
         }"
       >
         <div
-          class="absolute z-0 top-0 left-0 size-full bg-default pointer-events-none"
+          class="absolute z-0 top-0 left-0 size-full pointer-events-none"
         >
           <div class="opacity-50">
             <div
