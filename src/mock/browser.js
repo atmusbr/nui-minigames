@@ -94,40 +94,90 @@ if (import.meta.env.DEV && isBrowser()) {
     Title: "Jogo das Hastes",
     Description: "Conclua o jogo e vença a missão",
     Points: 6,
-    Duration: 60,
+    Duration: 60000,
     Speed: 1.5,
   };
   const lettergameDefaults = {
     Title: "Terminal",
     Description: "Pressione a tecla no momento certo",
-    Duration: 30,
+    Duration: 30000,
     Speed: 10,
   };
+  const taskbarDefaults = {
+    Title: "Precisão",
+    Description: "Pressione o número na área destacada",
+    Duration: 4000,
+    Amount: 3,
+  };
+  const deviceDefaults = {
+    Title: "Invasão de Dispositivo",
+    Description: "Encontre o código na matriz em movimento",
+    Duration: 30000,
+    Amount: 3,
+  };
 
+  const auditionDefaults = {
+    Title: "Arrombamento de Fechadura",
+    Description:
+      "Pressione as setas na ordem exibida antes que o tempo acabe",
+    Level: 10,
+    Rounds: 3,
+    Duration: 8000,
+  };
+  const codeCrackDefaults = {
+    Title: "Quebra de Código",
+    Description: "Descubra o código numérico antes que o tempo acabe",
+    Length: 4,
+    Attempts: 6,
+    Duration: 60000,
+  };
+  const wordCrackDefaults = {
+    Title: "Quebra de Palavra",
+    Description: "Descubra a palavra antes que o tempo acabe",
+    Attempts: 6,
+    Duration: 120000,
+  };
+  const lockForceDefaults = {
+    Title: "Forçando a Fechadura",
+    Description: "Pressione ESPAÇO mais rápido do que a barra recua.",
+    Presses: 24,
+    Duration: 10000,
+    Decay: 7,
+  };
   const games = {
-    hammer: (duration = 30000) => send("Hammer", duration),
-    sewing: (duration = 30000) => send("Sewing", duration),
     stickgame: (payload = {}) =>
-      send("Stickgame", { ...stickgameDefaults, ...payload }),
-    taskbar: (speed = 4000) => send("Taskbar", speed),
+      send("StickGame", { ...stickgameDefaults, ...payload }),
+    taskbar: (payload = {}) =>
+      send("Taskbar", { ...taskbarDefaults, ...payload }),
     lettergame: (payload = {}) =>
-      send("Lettergame", { ...lettergameDefaults, ...payload }),
-    device: (duration = 30) => send("Device", duration),
+      send("LetterGame", { ...lettergameDefaults, ...payload }),
+    device: (payload = {}) =>
+      send("Device", { ...deviceDefaults, ...payload }),
+    audition: (payload = {}) =>
+      send("Audition", { ...auditionDefaults, ...payload }),
+    codecrack: (payload = {}) =>
+      send("CodeCrack", { ...codeCrackDefaults, ...payload }),
+    wordcrack: (payload = {}) =>
+      send("WordCrack", { ...wordCrackDefaults, ...payload }),
+    lockforce: (payload = {}) =>
+      send("LockForce", { ...lockForceDefaults, ...payload }),
+    spamgame: (payload = {}) =>
+      send("SpamGame", { ...lockForceDefaults, ...payload }),
   };
 
   const help = () =>
     console.log(
       [
         "%c[mock] Helpers de teste (window.nui):",
-        "  nui.open('hammer', 30000)                      // helper genérico",
-        "  nui.hammer(30000)                              // duração em ms",
-        "  nui.sewing(30000)                              // duração em ms",
-        "  nui.stickgame({ Points: 6, Duration: 60 })     // opções",
-        "  nui.taskbar(4000)                              // ciclo em ms",
-        "  nui.lettergame({ Duration: 30, Speed: 10 })   // opções",
-        "  nui.device(30)                                 // duração em segundos",
-        "  nui.close()                                    // Lettergame/Device",
-        "  nui.send('Hammer', 45000)                      // evento NUI cru",
+        "  nui.stickgame({ Points: 6, Duration: 60000 })  // opções",
+        "  nui.taskbar({ Duration: 4000, Amount: 3 })     // precisão",
+        "  nui.lettergame({ Duration: 30000, Speed: 10 }) // opções",
+        "  nui.device({ Duration: 30000, Amount: 3 })     // opções",
+        "  nui.audition({ Level: 10, Rounds: 3 })         // sequência de setas",
+        "  nui.codecrack({ Duration: 45000, Attempts: 8 }) // código aleatório",
+        "  nui.wordcrack({ Duration: 90000, Attempts: 6 }) // palavra aleatória",
+        "  nui.lockforce({ Presses: 24, Duration: 10000 }) // pressione ESPAÇO",
+        "  nui.close()                                    // fecha jogo sem resultado",
         "  ?game=stickgame                                // abre pela URL",
         "  Esc                                            // falha o jogo atual",
       ].join("\n"),

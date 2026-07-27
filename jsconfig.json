@@ -9,7 +9,6 @@
       "@composables/*": ["./src/composables/*"],
       "@directives/*": ["./src/directives/*"],
       "@icons/*": ["./src/icons/*"],
-      "@router": ["./src/router/index.js"],
       "@stores/*": ["./src/stores/*"],
       "@utils/*": ["./src/utils/*"],
       "@views/*": ["./src/views/*"]

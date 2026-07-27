@@ -28,11 +28,15 @@ const stopOffset = ref(0);
 const tracking = ref(false);
 let rafId = null;
 
-const cellColor = (i) =>
-  (stopped.value && targetIndex.value === i) ||
-  (inZone.value && targetIndex.value === i)
-    ? "text-white"
-    : "text-white/30";
+const cellColor = (i) => {
+  if (stopped.value && targetIndex.value === i) {
+    return theme.value.grayscale
+      ? "text-white font-semibold"
+      : "text-accept-background font-semibold";
+  }
+  if (inZone.value && targetIndex.value === i) return "text-white";
+  return "text-white/30";
+};
 
 const computeStopOffset = () => {
   const current = (() => {
@@ -274,15 +278,17 @@ onUnmounted(() => {
           ]"
         >
           <div
-            v-for="(letter, i) in letters"
-            :key="i"
-            :class="[
-              'border-x border-white/10 w-[5.5rem] min-w-[5.5rem] h-full flex items-center justify-center text-3xl transition-colors',
-              cellColor(i),
-            ]"
-            :ref="(el) => setCellRef(el, copy, i)"
+          v-for="(letter, i) in letters"
+          :key="i"
+          class="border-x border-white/10 w-[5.5rem] min-w-[5.5rem] h-full flex items-center justify-center text-3xl"
+          :ref="(el) => setCellRef(el, copy, i)"
+        >
+          <span
+            class="w-[calc(100%-0.25rem)] h-[calc(100%-0.25rem)] rounded-sm flex items-center justify-center transition-colors"
+            :class="cellColor(i)"
           >
             {{ letter }}
+          </span>
           </div>
         </div>
       </div>
@@ -303,4 +309,3 @@ onUnmounted(() => {
   }
 }
 </style>
-

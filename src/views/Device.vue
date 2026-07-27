@@ -4,6 +4,9 @@ import { useNuiEvent } from "@composables/useNuiEvent";
 import { useKeyboard } from "@composables/useKeyboard";
 import fetchNui from "@utils/fetchNui";
 import { theme } from "@stores/theme";
+import PanelBackground from "@components/PanelBackground.vue";
+import ResultOverlay from "@components/ResultOverlay.vue";
+import TimerBadge from "@components/TimerBadge.vue";
 
 const COLS = 10;
 const resultPayload = { Game: "Device" };
@@ -11,14 +14,26 @@ const resultPayload = { Game: "Device" };
 const isOpen = ref(false);
 const isRevealed = ref(false);
 const time = ref(0);
+const roundDuration = ref(30);
+const hits = ref(0);
+const amount = ref(3);
 const code = ref([]);
 const grid = ref([]);
 const targets = ref([]);
 const selection = ref([]);
+const title = ref("Invasão de Dispositivo");
+const description = ref("Encontre o código na matriz em movimento");
+const status = ref("playing");
+const resultMessage = ref("");
 
 let countdownTimer = null;
 let scrollTimer = null;
 let revealTimer = null;
+let resultTimer = null;
+
+function pad2(value) {
+  return String(value).padStart(2, "0");
+}
 
 function genUnique(amount) {
   const set = new Set();
@@ -44,6 +59,10 @@ function clearReveal() {
     clearTimeout(revealTimer);
     revealTimer = null;
   }
+  if (resultTimer !== null) {
+    clearTimeout(resultTimer);
+    resultTimer = null;
+  }
 }
 
 function scrollGrid() {
@@ -66,64 +85,30 @@ function scrollGrid() {
   );
 }
 
-function pad2(value) {
-  return String(value).padStart(2, "0");
-}
-
-function formatTime(value) {
-  const minutes = Math.floor(value / 60);
-  const seconds = Math.floor(value % 60);
-  const whole = Math.floor(value);
-  const centis = Math.floor(100 * (value - whole));
-  return minutes > 0
-    ? `${pad2(minutes)}:${pad2(seconds)}`
-    : `${pad2(whole)}:${pad2(centis)}`;
-}
-
 function isAt(row, col, useTargets = false) {
   return (useTargets ? targets.value : selection.value).some(
     (p) => p.row === row && p.col === col,
   );
 }
 
-function isLeftmost(row, col, useTargets = false) {
-  const cols = (useTargets ? targets.value : selection.value)
-    .filter((p) => p.row === row)
-    .map((p) => p.col);
-  return cols.length !== 0 && col === Math.min(...cols);
-}
-
-function isRightmost(row, col, useTargets = false) {
-  const cols = (useTargets ? targets.value : selection.value)
-    .filter((p) => p.row === row)
-    .map((p) => p.col);
-  return cols.length !== 0 && col === Math.max(...cols);
-}
-
 function cellClasses(row, col) {
   const selected = isAt(row, col);
   const onTarget = isAt(row, col, true) && isRevealed.value;
-  const leftSel = isLeftmost(row, col);
-  const rightSel = isRightmost(row, col);
-  const leftTarget = isLeftmost(row, col, true) && isRevealed.value;
-  const rightTarget = isRightmost(row, col, true) && isRevealed.value;
   return [
     selected
       ? isRevealed.value
         ? theme.value.grayscale
-          ? "text-from/70 font-semibold bg-white/50"
-          : "text-white font-semibold bg-main/50"
+          ? "text-from/70 font-semibold bg-white/50 rounded-md"
+          : "text-white font-semibold bg-main/50 rounded-md"
         : theme.value.grayscale
-          ? "text-from/70 font-semibold bg-white"
-          : "text-mainText font-semibold bg-main"
+          ? "text-from/70 font-semibold bg-white rounded-md"
+          : "text-mainText font-semibold bg-main rounded-md"
       : "text-white/50",
     onTarget
       ? theme.value.grayscale
-        ? "!text-from/70 !font-semibold !bg-white"
-        : "!text-mainText !font-semibold !bg-main"
+        ? "!text-from/70 !font-semibold !bg-white rounded-md"
+        : "!text-mainText !font-semibold !bg-main rounded-md"
       : "",
-    leftSel || leftTarget ? "rounded-l-md" : "rounded-none",
-    rightSel || rightTarget ? "rounded-r-md" : "rounded-none",
   ];
 }
 
@@ -134,10 +119,21 @@ function moveVertical(delta) {
   }));
 }
 
-function finish(action) {
-  isOpen.value = false;
-  clearReveal();
-  fetchNui(action, resultPayload);
+function finish(action, message) {
+  status.value = action === "Success" ? "success" : "failed";
+  resultMessage.value = message;
+  resultTimer = setTimeout(() => {
+    fetchNui(action, {
+      ...resultPayload,
+      Payload: {
+        TimeLeft: Math.max(0, Math.ceil(time.value)),
+        Hits: hits.value,
+        Amount: amount.value,
+      },
+    });
+    isOpen.value = false;
+    resultTimer = null;
+  }, action === "Success" ? 1500 : 2500);
 }
 
 function reveal(action) {
@@ -145,15 +141,28 @@ function reveal(action) {
   clearReveal();
   isRevealed.value = true;
   revealTimer = setTimeout(() => {
-    finish(action);
-  }, 3000);
+    if (action === "Success") {
+      hits.value++;
+      if (hits.value < amount.value) {
+        beginRound();
+      } else {
+        finish("Success", `${hits.value} códigos localizados`);
+      }
+    } else {
+      finish(
+        "Failure",
+        `Código esperado: ${code.value.map(pad2).join(" ")}`,
+      );
+    }
+    revealTimer = null;
+  }, 900);
 }
 
 function fail(immediate = false) {
   clearIntervals();
   if (immediate) {
     isRevealed.value = false;
-    return void finish("Failure");
+    return void finish("Failure", "Desafio cancelado");
   }
   reveal("Failure");
 }
@@ -166,11 +175,13 @@ function submit() {
   correct ? reveal("Success") : fail();
 }
 
-function start(duration) {
+function beginRound() {
   clearIntervals();
   clearReveal();
+  status.value = "playing";
+  resultMessage.value = "";
   isRevealed.value = false;
-  time.value = duration;
+  time.value = roundDuration.value;
   code.value = genUnique(4);
   grid.value = Array.from({ length: 9 }, () => genUnique(COLS));
   targets.value = ((rows, seq) => {
@@ -203,6 +214,22 @@ function start(duration) {
     }
     time.value = Math.max(0, time.value - 0.06);
   }, 60);
+}
+
+function start(payload = {}) {
+  const config =
+    typeof payload === "number" ? { Duration: payload, Amount: 1 } : payload;
+  title.value = config.Title || "Invasão de Dispositivo";
+  description.value =
+    config.Description || "Encontre o código na matriz em movimento";
+  roundDuration.value =
+    Math.min(300000, Math.max(5000, Number(config.Duration) || 30000)) /
+    1000;
+  amount.value = Math.floor(
+    Math.min(10, Math.max(1, Number(config.Amount) || 3)),
+  );
+  hits.value = 0;
+  beginRound();
 }
 
 function canInteract() {
@@ -264,75 +291,69 @@ onBeforeUnmount(() => {
 <template>
   <div class="size-full flex items-center justify-center">
     <Transition name="zoom">
-      <div
+      <section
         v-if="isOpen"
-        class="relative w-[33rem] rounded-lg overflow-hidden shadow-md px-8 pb-8 pt-10 flex flex-col bg-default"
+        class="device-panel relative w-[42rem] px-8 pt-7 pb-8 rounded-lg overflow-hidden shadow-md border border-transparent bg-default"
+        :class="{
+          'border-accept-background': status === 'success',
+          'border-reject-background': status === 'failed',
+        }"
       >
-        <div
-          class="absolute z-0 top-0 left-0 size-full bg-default pointer-events-none"
-        >
-          <div class="opacity-50">
-            <div
-              :class="[
-                'absolute -top-[28rem] -left-[24rem] w-[48rem] h-[48rem] opacity-40',
-                theme.grayscale
-                  ? 'bg-shadow-circle-grayscale'
-                  : 'bg-shadow-circle',
-              ]"
-            ></div>
-            <div
-              :class="[
-                'absolute -top-[14rem] -left-[12rem] w-[48rem] h-[48rem] opacity-20',
-                theme.grayscale
-                  ? 'bg-shadow-circle-grayscale'
-                  : 'bg-shadow-circle',
-              ]"
-            ></div>
-            <div
-              :class="[
-                'absolute -bottom-[12rem] -right-[7rem] w-[37rem] h-[36rem] opacity-40',
-                theme.grayscale
-                  ? 'bg-shadow-circle-grayscale'
-                  : 'bg-shadow-circle',
-              ]"
-            ></div>
-            <div
-              :class="[
-                'absolute -bottom-[16rem] -right-[20rem] w-[48rem] h-[48rem] opacity-20',
-                theme.grayscale
-                  ? 'bg-shadow-circle-grayscale'
-                  : 'bg-shadow-circle',
-              ]"
-            ></div>
+        <PanelBackground />
+        <ResultOverlay
+          :status="status"
+          success-title="Dispositivo invadido"
+          :description="resultMessage"
+        />
+
+        <header class="relative z-10 flex items-start justify-between">
+          <div>
+            <h1 class="text-2xl font-semibold">{{ title }}</h1>
+            <p class="mt-1.5 text-sm text-white/55">{{ description }}</p>
           </div>
-        </div>
-        <div class="relative space-y-4 flex flex-col items-center">
+          <div class="flex items-center gap-2">
+            <div
+              class="h-12 min-w-20 px-3 rounded-lg flex flex-col items-center justify-center border border-white/[0.04] bg-white/[0.07]"
+            >
+              <span
+                class="text-[0.55rem] font-medium tracking-widest text-white/40"
+              >
+                ACERTOS
+              </span>
+              <span class="mt-0.5 text-sm font-semibold tabular-nums">
+                {{ hits }} / {{ amount }}
+              </span>
+            </div>
+            <TimerBadge :seconds="time" :status="status" />
+          </div>
+        </header>
+
+        <div class="relative z-10 mt-6">
           <div
-            class="text-center flex items-center justify-center gap-5 text-4xl font-semibold"
+            class="flex items-center justify-center gap-3"
           >
-            <span v-for="(n, i) in code" :key="i">{{ pad2(n) }}</span>
+            <div
+              v-for="(number, index) in code"
+              :key="index"
+              class="h-11 min-w-14 px-3 rounded-md flex items-center justify-center text-lg font-semibold bg-white/[0.08] border border-white/5"
+            >
+              {{ pad2(number) }}
+            </div>
           </div>
+
           <div
-            :class="[
-              'mx-auto text-center font-semibold tracking-widest rounded-md py-1 w-20',
-              theme.grayscale
-                ? 'bg-white text-from/70'
-                : 'bg-main text-mainText',
-            ]"
+            class="mt-5 p-3 rounded-lg bg-black/10 border border-white/5"
           >
-            {{ formatTime(time) }}
-          </div>
-          <div class="w-full text-xl relative">
             <div
               v-for="(row, rIdx) in grid"
               :key="rIdx"
-              class="relative grid grid-cols-10 group"
+              class="grid grid-cols-10 gap-1"
             >
               <div
                 v-for="(cell, cIdx) in row"
                 :key="cIdx"
                 :class="[
-                  'flex items-center justify-center aspect-square',
+                  'flex items-center justify-center aspect-square text-sm',
                   cellClasses(rIdx, cIdx),
                 ]"
               >
@@ -340,8 +361,12 @@ onBeforeUnmount(() => {
               </div>
             </div>
           </div>
+
+          <p class="mt-4 text-center text-xs text-white/35">
+            Use as setas para mover · ENTER para confirmar
+          </p>
         </div>
-      </div>
+      </section>
     </Transition>
   </div>
 </template>

@@ -1,25 +1,25 @@
 <script setup>
-import { ref, computed } from "vue";
+import { computed, onBeforeUnmount, ref } from "vue";
 import { useNuiEvent } from "@composables/useNuiEvent";
 import { useKeyboard } from "@composables/useKeyboard";
 import fetchNui from "@utils/fetchNui";
-import { theme } from "@stores/theme";
 import CharacterCarousel from "@components/CharacterCarousel.vue";
-import Game from "@icons/Game.vue";
-import Key from "@icons/Key.vue";
-import Lock from "@icons/Lock.vue";
+import PanelBackground from "@components/PanelBackground.vue";
+import ResultOverlay from "@components/ResultOverlay.vue";
+import TimerBadge from "@components/TimerBadge.vue";
 
 const audioCache = {};
-const resultPayload = { Game: "Lettergame" };
+const resultPayload = { Game: "LetterGame" };
 const state = ref("idle");
 let interval = null;
+let resultTimeout = null;
+let feedbackTimeout = null;
 const types = [
   "letters",
   "numbers",
   "alphanumeric",
   "alphanumeric",
   "numbers",
-  "letters",
 ];
 const display = ref(false);
 const title = ref("");
@@ -27,8 +27,15 @@ const description = ref("");
 const speed = ref(0);
 const time = ref(0);
 const totalTime = ref(0);
-const progress = computed(() =>
-  totalTime.value === 0 ? 0 : Math.round((time.value / totalTime.value) * 100),
+const resultMessage = ref("");
+const mistake = ref(false);
+const results = ref([]);
+const activeRow = ref(1);
+const successCount = computed(
+  () => results.value.filter((result) => result === "success").length,
+);
+const failureCount = computed(
+  () => results.value.filter((result) => result === "failed").length,
 );
 
 const playAudio = (file) => {
@@ -45,207 +52,249 @@ const playAudio = (file) => {
 };
 const clearTimer = () => {
   interval && (clearInterval(interval), (interval = null));
+  resultTimeout && (clearTimeout(resultTimeout), (resultTimeout = null));
+  feedbackTimeout &&
+    (clearTimeout(feedbackTimeout), (feedbackTimeout = null));
 };
-const handleFailure = (delay) => {
+const resultData = () => ({
+  ...resultPayload,
+  Payload: {
+    TimeLeft: Math.max(0, time.value),
+    Successes: successCount.value,
+    Failures: failureCount.value,
+  },
+});
+const handleFailure = (delay = 2500, message = "O desafio não foi concluído") => {
+  if (!display.value || state.value === "failed" || state.value === "success")
+    return;
   playAudio("lose.mp3");
   activeRow.value = -1;
   state.value = "failed";
+  resultMessage.value = message;
   clearTimer();
-  delay
-    ? setTimeout(() => {
-      fetchNui("Failure", resultPayload);
-        display.value = false;
-      }, delay)
-    : (fetchNui("Failure", resultPayload), (display.value = false));
+  resultTimeout = setTimeout(() => {
+    fetchNui("Failure", resultData());
+    display.value = false;
+    resultTimeout = null;
+  }, delay);
 };
 
-const circumference = 2 * Math.PI * 38;
-const results = ref([]);
-const pressed = ref([]);
-const activeRow = ref(1);
-
-const handleSuccess = (letter) => {
+const handleSuccess = () => {
   playAudio("success.mp3");
+  mistake.value = false;
   activeRow.value++;
   results.value.push("success");
-  pressed.value.push(letter);
-  if (results.value.filter((e) => e === "success").length >= 5) {
+  if (successCount.value >= 5) {
     clearTimer();
     playAudio("win.mp3");
     activeRow.value = -1;
     state.value = "success";
+    resultMessage.value = "Todas as linhas foram concluídas";
     clearTimer();
-    setTimeout(() => {
-      fetchNui("Success", resultPayload);
+    resultTimeout = setTimeout(() => {
+      fetchNui("Success", resultData());
       display.value = false;
+      resultTimeout = null;
     }, 1500);
   }
 };
 const handleFailed = () => {
   playAudio("failed.mp3");
+  mistake.value = true;
+  if (feedbackTimeout) clearTimeout(feedbackTimeout);
+  feedbackTimeout = setTimeout(() => {
+    mistake.value = false;
+    feedbackTimeout = null;
+  }, 450);
   results.value.push("failed");
-  if (results.value.filter((e) => e === "failed").length >= 2)
-    handleFailure(1500);
+  if (failureCount.value >= 2)
+    handleFailure(2500, "Limite de erros atingido");
 };
-const formatTime = (e) => {
-  if (typeof e !== "number" || e < 0) return "00:00";
-  const sec = e % 60;
-  return `${Math.floor(e / 60)
-    .toString()
-    .padStart(2, "0")}:${sec.toString().padStart(2, "0")}`;
-};
-
-useNuiEvent("Lettergame", (payload) => {
-  title.value = payload.Title;
-  description.value = payload.Description;
-  speed.value = payload.Speed;
-  totalTime.value = payload.Duration;
-  time.value = payload.Duration;
+function start(payload = {}) {
+  title.value = payload.Title || "Terminal";
+  description.value =
+    payload.Description || "Pressione a tecla no momento certo";
+  speed.value = Math.min(30, Math.max(1, Number(payload.Speed) || 10));
+  totalTime.value =
+    Math.min(300000, Math.max(5000, Number(payload.Duration) || 30000)) /
+    1000;
+  time.value = totalTime.value;
   activeRow.value = 1;
-  state.value = "idle";
+  state.value = "playing";
+  resultMessage.value = "";
+  mistake.value = false;
   results.value = [];
-  pressed.value = [];
   clearTimer();
   interval = setInterval(() => {
-    time.value > 0 ? time.value-- : (clearTimer(), handleFailure(1500));
+    time.value > 0
+      ? time.value--
+      : (clearTimer(), handleFailure(2500, "O tempo acabou"));
   }, 1000);
   display.value = true;
-});
+}
+
+useNuiEvent("Lettergame", start);
+useNuiEvent("LetterGame", start);
 useNuiEvent("Close", () => {
   clearTimer();
   display.value = false;
 });
 useKeyboard("Escape", () => {
-  display.value && handleFailure();
+  display.value && handleFailure(2500, "Desafio cancelado");
 });
+onBeforeUnmount(clearTimer);
 
 </script>
 
 <template>
   <div class="size-full flex items-center justify-center">
-    <Transition name="fade">
-      <div
-        v-if="display"
-        class="absolute -z-[1] top-0 left-0 size-full bg-default"
-      ></div>
-    </Transition>
     <Transition name="zoom">
-      <div v-if="display" class="w-[55rem] space-y-2">
-        <div
-          :class="[
-            'relative w-full bg-from/90 flex items-center gap-4 p-4 rounded-lg transition-colors border overflow-hidden after:absolute after:top-0 after:left-0 after:size-full after:transition-colors',
-            state === 'success'
-              ? 'after:bg-green-500/20 border-green-500'
-              : state === 'failed'
-                ? 'after:bg-red-500/20 border-red-500'
-                : 'border-transparent',
-          ]"
-        >
-          <div class="relative z-10 space-y-4 flex-1">
-            <div class="flex items-center gap-4 pl-2">
-              <Game
-                :class="[
-                  'size-7 min-w-7',
-                  theme.grayscale ? 'text-white/30' : 'text-main',
-                ]"
-              />
-              <div class="">
-                <p class="font-bold text-lg">{{ title }}</p>
-                <p class="text-sm text-white/50">{{ description }}</p>
-              </div>
-            </div>
-            <div class="grid grid-cols-6 gap-2">
-              <div
-                v-for="e in 6"
-                :key="e"
-                :class="[
-                  'rounded w-full aspect-square flex items-center justify-center',
-                  results[e - 1] === 'success'
-                    ? 'bg-green-500/20 text-green-500'
-                    : results[e - 1] === 'failed'
-                      ? 'bg-red-500/20 text-red-500'
-                      : 'bg-white/10',
-                ]"
-              >
-                <Key v-if="results[e - 1]" class="size-10" />
-              </div>
-            </div>
+      <section
+        v-if="display"
+        class="relative w-[58rem] px-8 pt-7 pb-8 rounded-lg overflow-hidden shadow-md border border-transparent bg-default"
+        :class="{
+          'border-accept-background': state === 'success',
+          'border-reject-background': state === 'failed',
+        }"
+      >
+        <PanelBackground />
+        <ResultOverlay
+          :status="state"
+          success-title="Terminal desbloqueado"
+          :description="resultMessage"
+        />
+
+        <header class="relative z-10 flex items-start justify-between">
+          <div>
+            <h1 class="text-2xl font-semibold">{{ title }}</h1>
+            <p class="mt-1.5 text-sm text-white/55">{{ description }}</p>
           </div>
-          <div class="relative z-10">
-            <svg class="w-20 h-20 -rotate-90" viewBox="0 0 80 80">
-              <circle
-                class="stroke-white/20"
-                :r="38"
-                :cx="40"
-                :cy="40"
-                fill="transparent"
-                :stroke-width="4"
-              />
-              <circle
-                :class="[
-                  'transition-all',
-                  theme.grayscale ? 'stroke-white' : 'stroke-main',
-                ]"
-                :r="38"
-                :cx="40"
-                :cy="40"
-                fill="transparent"
-                :stroke-width="4"
-                :stroke-dasharray="`${circumference}px`"
-                :stroke-dashoffset="
-                  circumference * ((100 - progress) / 100) + 'px'
-                "
-                :style="{ transition: '150ms' }"
-              />
-            </svg>
-            <span
-              class="absolute top-1/2 left-1/2 -translate-y-1/2 -translate-x-1/2 font-bold text-hud-progress-letter"
-              >{{ formatTime(time) }}</span
-            >
-          </div>
-          <div class="relative z-10 grid grid-cols-3 gap-2 min-w-max">
+          <div class="flex items-center gap-2">
             <div
-              v-for="e in 6"
-              :key="e"
-              :class="[
-                'w-20 h-14 rounded bg-white/10 flex items-center justify-center border transition-colors',
-                pressed[e - 1] ? 'border-white/50' : 'border-transparent',
-              ]"
+              class="h-12 min-w-20 px-3 rounded-lg flex flex-col items-center justify-center border"
+              :class="
+                successCount > 0
+                  ? 'bg-accept-background/15 border-accept-background/30'
+                  : 'bg-white/[0.07] border-white/[0.04]'
+              "
             >
-              <p v-if="pressed[e - 1]" class="text-2xl">{{ pressed[e - 1] }}</p>
-              <Lock v-else class="size-6 text-white/30" />
+              <span
+                class="text-[0.55rem] font-medium tracking-widest text-white/40"
+              >
+                ACERTOS
+              </span>
+              <span class="mt-0.5 text-sm font-semibold tabular-nums">
+                {{ successCount }} / 5
+              </span>
+            </div>
+            <div
+              class="h-12 min-w-20 px-3 rounded-lg flex flex-col items-center justify-center border"
+              :class="
+                failureCount > 0
+                  ? 'bg-reject-background/15 border-reject-background/30'
+                  : 'bg-white/[0.07] border-white/[0.04]'
+              "
+            >
+              <span
+                class="text-[0.55rem] font-medium tracking-widest text-white/40"
+              >
+                ERROS
+              </span>
+              <span class="mt-0.5 text-sm font-semibold tabular-nums">
+                {{ failureCount }} / 2
+              </span>
+            </div>
+            <TimerBadge :seconds="time" :status="state" />
+          </div>
+        </header>
+
+        <div
+          class="relative z-10 mt-6 grid grid-cols-[minmax(0,1fr)_7rem] gap-4"
+        >
+          <div class="space-y-2">
+            <div
+              v-for="row in 5"
+              :key="row"
+              class="relative h-14 rounded-md overflow-hidden border transition-colors"
+              :class="
+                row < activeRow
+                  ? 'bg-accept-background/10 border-accept-background/25'
+                  : activeRow === row
+                    ? mistake
+                      ? 'bg-reject-background/15 border-reject-background/50'
+                      : 'bg-white/15 border-white/10'
+                    : 'bg-white/5 border-transparent'
+              "
+            >
+              <CharacterCarousel
+                :type="types[row - 1]"
+                :move="activeRow === row"
+                :speed="speed"
+                @success="handleSuccess"
+                @failed="handleFailed"
+              />
             </div>
           </div>
+
+          <aside class="space-y-2">
+            <div
+              v-for="row in 5"
+              :key="row"
+              class="h-14 px-3 rounded-md flex items-center justify-between border transition-colors"
+              :class="
+                row < activeRow
+                  ? 'bg-accept-background/15 border-accept-background/30'
+                  : activeRow === row
+                    ? mistake
+                      ? 'bg-reject-background/15 border-reject-background/40'
+                      : 'bg-white/10 border-white/15'
+                    : 'bg-white/[0.04] border-white/[0.04]'
+              "
+            >
+              <div>
+                <p
+                  class="text-[0.5rem] font-medium tracking-widest text-white/30"
+                >
+                  ETAPA
+                </p>
+                <p
+                  class="mt-0.5 text-sm font-semibold tabular-nums"
+                  :class="row > activeRow ? 'text-white/25' : 'text-white'"
+                >
+                  {{ row.toString().padStart(2, "0") }}
+                </p>
+              </div>
+              <div
+                class="size-6 rounded-full flex items-center justify-center"
+                :class="
+                  row < activeRow
+                    ? 'text-accept-letter bg-accept-background'
+                    : activeRow === row
+                      ? mistake
+                        ? 'text-reject-letter bg-reject-background'
+                        : 'bg-white/15'
+                      : 'bg-white/[0.05]'
+                "
+              >
+                <svg
+                  v-if="row < activeRow"
+                  class="size-3.5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.5"
+                >
+                  <path d="m5 12 4 4L19 6" />
+                </svg>
+                <span
+                  v-else-if="activeRow === row"
+                  class="size-1.5 rounded-full bg-current"
+                ></span>
+              </div>
+            </div>
+          </aside>
         </div>
-        <div
-          :class="[
-            'relative w-full space-y-2 p-4 rounded-lg bg-from/90 transition-colors border overflow-hidden after:absolute after:top-0 after:left-0 after:size-full after:transition-colors',
-            state === 'success'
-              ? 'after:bg-green-500/20 border-green-500'
-              : state === 'failed'
-                ? 'after:bg-red-500/20 border-red-500'
-                : 'border-transparent',
-          ]"
-        >
-          <div
-            v-for="e in 6"
-            :key="e"
-            :class="[
-              'relative z-10 w-full h-14 rounded transition-colors',
-              activeRow === e ? 'bg-white/15' : 'bg-white/5',
-            ]"
-          >
-            <CharacterCarousel
-              :type="types[e - 1]"
-              :move="activeRow === e"
-              :speed="speed"
-              @success="handleSuccess"
-              @failed="handleFailed"
-            />
-          </div>
-        </div>
-        <div class="relative w-full"></div>
-      </div>
+      </section>
     </Transition>
   </div>
 </template>

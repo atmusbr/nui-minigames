@@ -6,9 +6,12 @@ import { useNuiEvent } from "@composables/useNuiEvent";
 import { useKeyboard } from "@composables/useKeyboard";
 import Trophy from "@icons/Trophy.vue";
 import Close from "@icons/Close.vue";
+import PanelBackground from "@components/PanelBackground.vue";
+import ResultOverlay from "@components/ResultOverlay.vue";
+import TimerBadge from "@components/TimerBadge.vue";
 
 const audioCache = {};
-const resultPayload = { Game: "Stickgame" };
+const resultPayload = { Game: "StickGame" };
 
 const show = ref(false);
 const hitAngles = ref([]);
@@ -28,6 +31,7 @@ const dots = ref([]);
 const status = ref("default");
 const totalPoints = ref(points.value);
 const title = ref("Jogo das Hastes");
+const resultMessage = ref("");
 const description = ref("Conclua o jogo e venÃ§a a missÃ£o");
 
 const playSound = (name) => {
@@ -50,22 +54,10 @@ const counterTail = computed(() => {
   return arr;
 });
 
-const timeText = computed(() => {
+const timeLeft = computed(() => {
   const ms = frozenTime.value !== null ? frozenTime.value : duration.value;
-  const sec = Math.floor(ms / 1000);
-  const cs = Math.floor((ms % 1000) / 10);
-  return `${sec.toString().padStart(2, "0")}:${cs.toString().padStart(2, "0")}`;
+  return ms / 1000;
 });
-
-const headerTimeClass = computed(() =>
-  status.value === "error"
-    ? "text-reject-background"
-    : status.value === "success"
-      ? "text-accept-background"
-      : theme.value.grayscale
-        ? "text-white"
-        : "text-main",
-);
 
 const circleClass = computed(() =>
   status.value === "error"
@@ -97,38 +89,61 @@ const ringInner = computed(() =>
         : "ring-main",
 );
 
-function start(payload) {
-  title.value = payload.Title;
-  description.value = payload.Description;
-  points.value = payload.Points;
-  totalPoints.value = payload.Points;
-  duration.value = 1000 * payload.Duration;
-  speed.value = payload.Speed;
+function start(payload = {}) {
+  title.value = payload.Title || "Jogo das Hastes";
+  description.value =
+    payload.Description || "Conclua o jogo antes que o tempo acabe";
+  points.value = Math.min(20, Math.max(2, Number(payload.Points) || 6));
+  totalPoints.value = points.value;
+  duration.value = Math.min(
+    300000,
+    Math.max(5000, Number(payload.Duration) || 60000),
+  );
+  speed.value = Math.min(5, Math.max(0.2, Number(payload.Speed) || 1.5));
+  resultMessage.value = "";
   reset();
   if (timerInterval.value) clearInterval(timerInterval.value);
   timerInterval.value = setInterval(() => {
     if (duration.value > 0) {
       duration.value -= 10;
     } else {
-      if (timerInterval.value) clearInterval(timerInterval.value);
-      spinning.value = false;
-      playable.value = false;
-      status.value = "error";
       frozenTime.value = 0;
-      lines.value.forEach((line) => {
-        line.class = "!bg-reject-background";
-      });
-      dots.value.forEach((dot) => {
-        dot.class = "!bg-reject-background";
-      });
-      playSound("lose.mp3");
-      resultTimeout.value = setTimeout(() => {
-        fetchNui("Failure", resultPayload);
-        show.value = false;
-        reset();
-      }, 2000);
+      endGame(false, "O tempo acabou");
     }
   }, 10);
+}
+
+function endGame(success, message) {
+  if (!show.value || !playable.value) return;
+  spinning.value = false;
+  playable.value = false;
+  status.value = success ? "success" : "error";
+  resultMessage.value = message;
+  frozenTime.value = Math.max(0, duration.value);
+  if (timerInterval.value) clearInterval(timerInterval.value);
+  timerInterval.value = null;
+  lines.value.forEach((line) => {
+    line.class = success
+      ? "!bg-accept-background"
+      : "!bg-reject-background";
+  });
+  dots.value.forEach((dot) => {
+    dot.class = success
+      ? "!bg-accept-background"
+      : "!bg-reject-background";
+  });
+  playSound(success ? "win.mp3" : "lose.mp3");
+  resultTimeout.value = setTimeout(() => {
+    fetchNui(success ? "Success" : "Failure", {
+      ...resultPayload,
+      Payload: {
+        Hits: hitAngles.value.length,
+        TimeLeft: Math.max(0, Math.ceil(duration.value / 1000)),
+      },
+    });
+    show.value = false;
+    reset();
+  }, success ? 1500 : 2500);
 }
 
 function animate() {
@@ -172,23 +187,7 @@ function handleClick() {
   const slot = Math.round(angle / 10) % 36;
 
   if (hitAngles.value.includes(slot)) {
-    spinning.value = false;
-    playable.value = false;
-    status.value = "error";
-    frozenTime.value = duration.value;
-    if (timerInterval.value) clearInterval(timerInterval.value);
-    lines.value.forEach((line) => {
-      line.class = "!bg-reject-background";
-    });
-    dots.value.forEach((dot) => {
-      dot.class = "!bg-reject-background";
-    });
-    playSound("lose.mp3");
-    resultTimeout.value = setTimeout(() => {
-      fetchNui("Failure", resultPayload);
-      show.value = false;
-      reset();
-    }, 2000);
+    endGame(false, "Uma haste atingiu outra");
     return;
   }
 
@@ -216,39 +215,29 @@ function handleClick() {
   points.value--;
 
   if (points.value === 0) {
-    spinning.value = false;
-    playable.value = false;
-    status.value = "success";
-    frozenTime.value = duration.value;
-    if (timerInterval.value) clearInterval(timerInterval.value);
-    lines.value.forEach((line) => {
-      line.class = "!bg-accept-background";
-    });
-    dots.value.forEach((dot) => {
-      dot.class = "!bg-accept-background";
-    });
-    playSound("win.mp3");
-    resultTimeout.value = setTimeout(() => {
-      fetchNui("Success", resultPayload);
-      show.value = false;
-      reset();
-    }, 2000);
+    endGame(true, "Todas as hastes foram posicionadas");
   } else {
     playSound("success.mp3");
   }
 }
 
-useNuiEvent("Stickgame", (payload) => {
+function open(payload) {
   show.value = true;
   start(payload);
-});
+}
+
+useNuiEvent("Stickgame", open);
+useNuiEvent("StickGame", open);
 
 useKeyboard("Escape", () => {
-  if (show.value) {
-    show.value = false;
-    stop();
-    fetchNui("Failure", resultPayload);
-  }
+  if (show.value) endGame(false, "Desafio cancelado");
+});
+
+useNuiEvent("Close", () => {
+  if (!show.value) return;
+  stop();
+  show.value = false;
+  reset();
 });
 
 onMounted(() => {
@@ -267,14 +256,27 @@ onUnmounted(() => {
       <div
         v-if="show"
         :class="[
-          'w-[36rem] h-[40rem] bg-from/90 ring-2 rounded-xl absolute flex justify-center items-center',
+          'relative w-[36rem] h-[40rem] bg-default border rounded-xl overflow-hidden shadow-md flex justify-center items-center',
           status === 'error'
-            ? 'ring-reject-background'
+            ? 'border-reject-background'
             : status === 'success'
-              ? 'ring-accept-background'
-              : 'ring-white/20',
+              ? 'border-accept-background'
+              : 'border-white/10',
         ]"
       >
+        <PanelBackground />
+        <ResultOverlay
+          :status="
+            status === 'error'
+              ? 'failed'
+              : status === 'default'
+                ? 'playing'
+                : status
+          "
+          success-title="Hastes posicionadas"
+          :description="resultMessage"
+        />
+
         <div
           :class="[
             'absolute top-1/2 left-1/2 -translate-y-1/2 -translate-x-1/2 size-40 rounded-full flex justify-center items-center text-center z-20 transition-all duration-300 overflow-hidden shadow-circle',
@@ -300,15 +302,13 @@ onUnmounted(() => {
         </div>
 
         <div
-          class="absolute w-full top-0 left-0 flex items-center justify-between px-8 pt-6"
+          class="absolute z-10 w-full top-0 left-0 flex items-start justify-between px-8 pt-7"
         >
           <div>
-            <h1 class="text-lg font-bold">{{ title }}</h1>
-            <p class="text-sm text-white/50">{{ description }}</p>
+            <h1 class="text-2xl font-semibold">{{ title }}</h1>
+            <p class="mt-1.5 text-sm text-white/55">{{ description }}</p>
           </div>
-          <div :class="['text-xl font-bold', headerTimeClass]">{{
-            timeText
-          }}</div>
+          <TimerBadge :seconds="timeLeft" :status="status" />
         </div>
 
         <div class="relative rotate-90">
